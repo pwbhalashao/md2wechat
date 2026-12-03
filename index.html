@@ -192,7 +192,7 @@ var svg="<svg xmlns='ht"+"tp://www.w3.org/2000/svg' width='600' height='240'><de
 return[
 '# 用 Markdown 写出好看的公众号文章',
 '这是一篇示例文章，演示本工具支持的全部语法。左侧编辑，右侧即时预览，满意后一键复制。',
-'![示例配图](data:image/svg+xml;base64,'+btoa(svg)+')',
+'![示例配图](data:image/svg+xml,'+encodeURIComponent(svg)+')',
 '## 一、文字样式',
 '正文里可以使用**加粗**强调重点，用*斜体*表达语气，也可以用`行内代码`标注术语。',
 '### 超链接',
