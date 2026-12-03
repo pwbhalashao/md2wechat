@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Markdown 转公众号排版工具</title>
+<style>
+:root{--bg:#f3f5f4;--panel:#fff;--text:#1f2933;--muted:#6b7780;--line:#dfe4e2;--ac:#07a05a;--acfg:#fff}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14181a;--panel:#1d2326;--text:#e6ebe9;--muted:#98a4a0;--line:#2f383b;--ac:#3ddc97}}
+:root[data-theme="dark"]{--bg:#14181a;--panel:#1d2326;--text:#e6ebe9;--muted:#98a4a0;--line:#2f383b;--ac:#3ddc97}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif}
+.top{padding:10px 18px 6px}
+.top h1{margin:0;font-size:19px}
+.top p{margin:3px 0 0;font-size:12.5px;color:var(--muted)}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 22px;padding:8px 18px;background:var(--panel);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.grp{display:flex;align-items:center;gap:8px}
+.grp>span:first-child{color:var(--muted);font-size:13px}
+.grp b{min-width:42px;font-weight:600;font-size:13px}
+.seg{display:flex;gap:6px}
+.btn{padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);cursor:pointer}
+.btn:hover{border-color:var(--ac)}
+.btn.on,.btn.pri{background:var(--ac);color:var(--acfg);border-color:var(--ac)}
+.btn.pri{font-weight:600}
+input[type=range]{width:120px;accent-color:var(--ac)}
+#sws{display:flex;gap:6px}
+.sw{width:22px;height:22px;border-radius:50%;border:1px solid rgba(128,128,128,.4);cursor:pointer;padding:0}
+.sw.on{outline:2px solid var(--ac);outline-offset:2px}
+input[type=color]{width:32px;height:26px;padding:0;border:1px solid var(--line);border-radius:4px;background:var(--panel)}
+.main{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:12px 18px 14px}
+.pane{display:flex;flex-direction:column;min-height:0;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.ph{display:flex;justify-content:space-between;padding:7px 12px;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted)}
+textarea{flex:1;border:0;outline:0;resize:none;padding:14px;background:transparent;color:var(--text);font:13px/1.7 ui-monospace,Menlo,Consolas,monospace}
+.pvw{flex:1;overflow:auto;background:var(--bg);padding:16px}
+.phone{max-width:420px;min-height:200px;margin:0 auto;padding:18px 18px 26px;background:#fff;color:#333;border:1px solid #ececec;border-radius:8px}
+#pv:empty::before{content:"在左侧输入 Markdown，这里会实时预览";color:#999;font-size:14px}
+.toast{position:fixed;left:50%;bottom:calc(28px + env(safe-area-inset-bottom,0px));transform:translate(-50%,10px);background:#222;color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;z-index:9}
+.toast.on{opacity:1}
+@media(max-width:820px){body{overflow:auto}.main{grid-template-columns:1fr;grid-auto-rows:70vh;flex:1}}
+</style>
+</head>
+<body>
+<header class="top">
+<h1>Markdown 转公众号排版工具</h1>
+<p>左侧输入 Markdown，右侧实时预览；选好模板、字号、行距和主色后，点击“一键复制公众号 HTML”，再到公众号后台编辑器直接粘贴即可。草稿自动保存在本机浏览器。</p>
+</header>
+<div class="bar">
+<div class="grp"><span>模板</span><span class="seg" id="tpl"></span></div>
+<div class="grp"><span>正文字号</span><input type="range" id="fs" min="14" max="20" step="1"><b id="fsv"></b></div>
+<div class="grp"><span>行距</span><input type="range" id="lh" min="1.4" max="2.2" step="0.05"><b id="lhv"></b></div>
+<div class="grp"><span>主色</span><span id="sws"></span><input type="color" id="col" title="自定义取色"></div>
+<div class="grp" style="margin-left:auto"><button class="btn" id="bs">示例文章</button><button class="btn" id="bc">清空</button><button class="btn pri" id="bp">一键复制公众号 HTML</button></div>
+</div>
+<div class="main">
+<section class="pane"><div class="ph"><span>Markdown 输入</span><span id="cnt"></span></div><textarea id="src" spellcheck="false" placeholder="在这里粘贴或输入 Markdown…"></textarea></section>
+<section class="pane"><div class="ph"><span>公众号预览（实时）</span><span>当前模板：<span id="tn"></span></span></div><div class="pvw"><div class="phone"><div id="pv"></div></div></div></section>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+(function(){
+'use strict';
+var KD='md2mp_draft',KC='md2mp_cfg';
+var $=function(i){return document.getElementById(i)};
+var MONO="Menlo,Consolas,'Courier New',monospace";
+var SANS="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif";
+var SERIF="Georgia,'Songti SC','Noto Serif SC','Source Han Serif SC',SimSun,serif";
+var PRESET=['#07c160','#2f9e6f','#1f3a5f','#3b82f6','#d7263d','#f59e0b','#8b5cf6','#111111'];
+function rgba(c,a){var n=parseInt(c.slice(1),16);return 'rgba('+(n>>16&255)+','+(n>>8&255)+','+(n&255)+','+a+')'}
+function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+function base(c,f,l){return{
+sec:'font-size:'+f+'px;line-height:'+l+';color:#333;font-family:'+SANS+';word-break:break-word;',
+p:'margin:0 0 16px;',
+bqp:'margin:6px 0;',
+h1:'margin:26px 0 18px;font-size:'+(f+8)+'px;line-height:1.4;font-weight:700;color:'+c+';',
+h2:'margin:26px 0 14px;font-size:'+(f+3)+'px;line-height:1.5;font-weight:700;color:'+c+';',
+h3:'margin:20px 0 10px;font-size:'+(f+1)+'px;line-height:1.5;font-weight:700;color:'+c+';',
+hi:['','',''],
+strong:'font-weight:700;color:'+c+';',
+em:'font-style:italic;',
+code:'padding:2px 6px;border-radius:4px;background:'+rgba(c,.1)+';color:'+c+';font-family:'+MONO+';font-size:'+(f-2)+'px;',
+pre:'margin:0 0 16px;padding:14px 16px;overflow-x:auto;border-radius:8px;background:#f5f6f7;color:#333;',
+pcode:'font-family:'+MONO+';font-size:'+(f-3)+'px;background:none;padding:0;color:inherit;white-space:pre;',
+bq:'margin:0 0 16px;padding:8px 16px;border-left:4px solid '+c+';background:'+rgba(c,.08)+';color:#555;',
+ul:'margin:0 0 16px;padding-left:1.6em;',
+ol:'margin:0 0 16px;padding-left:1.6em;',
+li:'margin:4px 0;',
+a:'color:'+c+';text-decoration:underline;',
+hr:'margin:24px 0;border:0;border-top:1px solid #ddd;',
+img:'display:block;max-width:100%;height:auto;margin:16px auto;'
+}}
+var TH={
+fresh:{name:'清新',def:'#07c160',o:function(c,f,l,B){return{
+sec:B.sec+'color:#3f3f3f;letter-spacing:.5px;',
+h1:'margin:26px 0 18px;text-align:center;font-size:'+(f+8)+'px;line-height:1.4;font-weight:700;color:'+c+';',
+h2:'margin:28px 0 14px;font-size:'+(f+3)+'px;line-height:1.6;',
+hi:['','display:inline-block;padding:3px 16px;border-radius:18px;background:'+c+';color:#fff;font-weight:700;',''],
+h3:'margin:22px 0 10px;padding-left:10px;border-left:4px solid '+c+';font-size:'+(f+1)+'px;line-height:1.5;font-weight:700;color:#333;',
+bq:'margin:0 0 16px;padding:8px 16px;border-radius:12px;background:'+rgba(c,.1)+';color:#555;',
+pre:B.pre+'border-radius:12px;background:'+rgba(c,.06)+';',
+hr:'margin:26px 0;border:0;border-top:2px dashed '+rgba(c,.5)+';',
+img:B.img+'border-radius:12px;'}}},
+biz:{name:'商务',def:'#1f3a5f',o:function(c,f,l,B){return{
+sec:B.sec+'color:#2b3445;',
+h1:'margin:24px 0 18px;padding-bottom:10px;border-bottom:1px solid '+c+';font-size:'+(f+6)+'px;line-height:1.4;font-weight:700;color:'+c+';',
+h2:'margin:26px 0 12px;padding-bottom:6px;border-bottom:1px solid '+rgba(c,.3)+';font-size:'+(f+3)+'px;line-height:1.5;font-weight:700;color:'+c+';',
+h3:'margin:20px 0 8px;padding-left:8px;border-left:2px solid '+c+';font-size:'+(f+1)+'px;line-height:1.5;font-weight:700;color:#2b3445;',
+bq:'margin:0 0 16px;padding:8px 14px;border-left:2px solid '+c+';background:#f6f7f9;color:#5b6678;',
+pre:B.pre+'border:1px solid #e1e5ec;border-radius:2px;background:#f6f7f9;',
+hr:'margin:24px 0;border:0;border-top:1px solid #cfd6e0;',
+img:B.img+'border:1px solid #e1e5ec;'}}},
+mag:{name:'杂志风',def:'#d7263d',o:function(c,f,l,B){return{
+sec:B.sec+'font-family:'+SERIF+';color:#222;',
+h1:'margin:28px 0 20px;padding-top:14px;border-top:6px solid #111;font-size:'+(f+14)+'px;line-height:1.25;font-weight:900;letter-spacing:-.5px;color:#111;',
+h2:'margin:30px 0 14px;padding-left:12px;border-left:6px solid '+c+';font-size:'+(f+6)+'px;line-height:1.35;font-weight:800;color:#111;',
+h3:'margin:22px 0 8px;font-size:'+f+'px;font-weight:700;letter-spacing:2px;color:'+c+';',
+strong:'font-weight:800;color:#111;border-bottom:2px solid '+c+';',
+bq:'margin:0 0 18px;padding:12px 6px;border-top:2px solid #111;border-bottom:2px solid #111;font-size:'+(f+2)+'px;font-style:italic;text-align:center;color:#111;',
+pre:B.pre+'border-radius:0;background:#111;color:#f2f2f2;',
+hr:'margin:28px 0;border:0;border-top:3px double #111;',
+a:'color:'+c+';text-decoration:none;border-bottom:1px solid '+c+';',
+img:B.img+'margin:18px auto;'}}}
+};
+function badUrl(u,img){return/^\s*(javascript|vbscript):/i.test(u)||(!img&&/^\s*data:/i.test(u))}
+function fmt(t,S){
+t=t.replace(/\*\*(.+?)\*\*|__(.+?)__/g,function(m,a,b){return'<strong style="'+S.strong+'">'+(a||b)+'</strong>'});
+t=t.replace(/\*([^\*\s][^\*]*?)\*|(^|[^\w])_([^_\s][^_]*?)_(?=[^\w]|$)/g,function(m,a,p,b){return a!==undefined?'<em style="'+S.em+'">'+a+'</em>':p+'<em style="'+S.em+'">'+b+'</em>'});
+return t;
+}
+function inline(t,S){
+var st=[];
+var put=function(h){st.push(h);return'\u0001'+(st.length-1)+'\u0001'};
+t=esc(t);
+t=t.replace(/`([^`]+)`/g,function(m,c){return put('<code style="'+S.code+'">'+c+'</code>')});
+t=t.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+&quot;[^&]*&quot;)?\)/g,function(m,a,u){
+if(badUrl(u,true))return m;
+return put('<img src="'+u+'" alt="'+a+'" style="'+S.img+'">');
+});
+t=t.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+&quot;[^&]*&quot;)?\)/g,function(m,a,u){
+if(badUrl(u,false))return a;
+return put('<a href="'+u+'" style="'+S.a+'">'+fmt(a,S)+'</a>');
+});
+t=fmt(t,S);
+for(var i=0;i<6&&/\u0001\d+\u0001/.test(t);i++){t=t.replace(/\u0001(\d+)\u0001/g,function(m,n){return st[+n]||m})}
+return t;
+}
+function lines(s,S){return s.split('\n').map(function(x){return inline(x,S)}).join('<br>')}
+function render(src,S){
+var L=src.replace(/\r\n?/g,'\n').split('\n'),o=[],i=0,n=L.length,m;
+var rH=/^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/,rHr=/^\s*([-*_])(?:\s*\1){2,}\s*$/,rF=/^\s*(`{3,}|~{3,}).*$/,rQ=/^\s*>\s?/,rU=/^\s*[-*+]\s+(.*)$/,rO=/^\s*\d+\.\s+(.*)$/;
+var blk=function(l){return rH.test(l)||rHr.test(l)||rF.test(l)||rQ.test(l)||rU.test(l)||rO.test(l)};
+while(i<n){
+var l=L[i];
+if(!l.trim()){i++;continue}
+if(rF.test(l)){
+var b=[];i++;
+while(i<n&&!/^\s*(`{3,}|~{3,})\s*$/.test(L[i])){b.push(L[i]);i++}
+i++;
+o.push('<pre style="'+S.pre+'"><code style="'+S.pcode+'">'+esc(b.join('\n'))+'</code></pre>');
+continue;
+}
+if((m=l.match(rH))){
+var k=Math.min(m[1].length,3),x=inline(m[2],S),hi=S.hi[k-1];
+o.push('<h'+k+' style="'+S['h'+k]+'">'+(hi?'<span style="'+hi+'">'+x+'</span>':x)+'</h'+k+'>');
+i++;continue;
+}
+if(rHr.test(l)){o.push('<hr style="'+S.hr+'">');i++;continue}
+if(rQ.test(l)){
+var q=[];
+while(i<n&&rQ.test(L[i])){q.push(L[i].replace(/^\s*>\s?/,''));i++}
+o.push('<blockquote style="'+S.bq+'">'+q.join('\n').split(/\n\s*\n/).filter(function(s){return s.trim()}).map(function(s){return lines(s,S)}).join('')+'</blockquote>');
+continue;
+}
+var u=rU.test(l);
+if(u||rO.test(l)){
+var re=u?rU:rO,it=[];
+while(i<n&&(m=L[i].match(re))&&!rHr.test(L[i])){
+it.push(m[1]);i++;
+while(i<n&&L[i].trim()&&/^\s+\S/.test(L[i])&&!rU.test(L[i])&&!rO.test(L[i])){it[it.length-1]+='\n'+L[i].trim();i++}
+}
+var t=u?'ul':'ol';
+o.push('<'+t+' style="'+S[t]+'">'+it.map(function(s){return'<li style="'+S.li+'">'+lines(s,S)+'</li>'}).join('')+'</'+t+'>');
+continue;
+}
+var p=[];
+while(i<n&&L[i].trim()&&(p.length===0||!blk(L[i]))){p.push(L[i].trim());i++}
+o.push('<p style="'+S.p+'">'+lines(p.join('\n'),S)+'</p>');
+}
+return o.join('');
+}
+function sample(){
+var svg="<svg xmlns='ht"+"tp://www.w3.org/2000/svg' width='600' height='240'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#07c160'/><stop offset='1' stop-color='#3b82f6'/></linearGradient></defs><rect width='600' height='240' fill='url(#g)'/><text x='300' y='130' font-size='42' fill='#fff' text-anchor='middle' font-family='sans-serif'>示例配图</text></svg>";
+return[
+'# 用 Markdown 写出好看的公众号文章',
+'这是一篇示例文章，演示本工具支持的全部语法。左侧编辑，右侧即时预览，满意后一键复制。',
+'![示例配图](data:image/svg+xml;base64,'+btoa(svg)+')',
+'## 一、文字样式',
+'正文里可以使用**加粗**强调重点，用*斜体*表达语气，也可以用`行内代码`标注术语。',
+'### 超链接',
+'这是一个[超链接示例](www.example.com)，主色会自动应用到链接上。',
+'> 好的排版，是让读者忘记排版的存在。',
+'>',
+'> 引用块可以包含多个段落。',
+'## 二、列表',
+'无序列表：',
+'- 先写好内容',
+'- 再选择模板',
+'- 最后一键复制',
+'有序列表：',
+'1. 在左侧输入 Markdown',
+'2. 在上方切换模板与主色',
+'3. 复制后粘贴到公众号编辑器',
+'## 三、代码块',
+'```js',
+'function hello(name) {',
+'  return "你好，" + name;',
+'}',
+'```',
+'---',
+'感谢阅读！如果觉得有用，欢迎分享给更多朋友。'
+].join('\n');
+}
+var ta=$('src'),pv=$('pv'),st={t:'fresh',f:16,l:1.8,c:TH.fresh.def};
+ta.value=sample();
+try{
+var d=localStorage.getItem(KD);
+if(d!==null)ta.value=d;
+var c=JSON.parse(localStorage.getItem(KC)||'null');
+if(c&&TH[c.t]){
+st.t=c.t;
+if(typeof c.f==='number'&&c.f>=14&&c.f<=20)st.f=c.f;
+if(typeof c.l==='number'&&c.l>=1.4&&c.l<=2.2)st.l=c.l;
+st.c=/^#[0-9a-f]{6}$/i.test(c.c)?c.c.toLowerCase():TH[c.t].def;
+}
+}catch(e){}
+function save(){try{localStorage.setItem(KD,ta.value);localStorage.setItem(KC,JSON.stringify(st))}catch(e){}}
+function update(){
+var B=base(st.c,st.f,st.l),S=Object.assign(B,TH[st.t].o(st.c,st.f,st.l,B)),v=ta.value;
+pv.innerHTML=v.trim()?'<section style="'+S.sec+'">'+render(v,S)+'</section>':'';
+$('cnt').textContent='字数：'+v.replace(/\s/g,'').length;
+}
+function ui(){
+$('fs').value=st.f;$('fsv').textContent=st.f+'px';
+$('lh').value=st.l;$('lhv').textContent=Number(st.l).toFixed(2);
+$('col').value=st.c;$('tn').textContent=TH[st.t].name;
+[].forEach.call($('tpl').children,function(b){b.classList.toggle('on',b.dataset.k===st.t)});
+[].forEach.call($('sws').children,function(b){b.classList.toggle('on',b.dataset.c===st.c.toLowerCase())});
+}
+function go(){ui();update();save()}
+Object.keys(TH).forEach(function(k){
+var b=document.createElement('button');
+b.className='btn';b.textContent=TH[k].name;b.dataset.k=k;
+b.onclick=function(){st.t=k;st.c=TH[k].def;go()};
+$('tpl').appendChild(b);
+});
+PRESET.forEach(function(c){
+var b=document.createElement('button');
+b.className='sw';b.style.background=c;b.dataset.c=c;b.title=c;
+b.onclick=function(){st.c=c;go()};
+$('sws').appendChild(b);
+});
+var tm;
+function toast(msg){
+var t=$('toast');t.textContent=msg;t.classList.add('on');
+clearTimeout(tm);tm=setTimeout(function(){t.classList.remove('on')},1800);
+}
+function copied(){
+toast('已复制，可直接粘贴到公众号编辑器');
+var b=$('bp');b.textContent='已复制 ✓';
+setTimeout(function(){b.textContent='一键复制公众号 HTML'},1800);
+}
+function fallback(){
+var r=document.createRange(),s=window.getSelection(),ok=false;
+r.selectNodeContents(pv);s.removeAllRanges();s.addRange(r);
+try{ok=document.execCommand('copy')}catch(e){}
+s.removeAllRanges();
+if(ok)copied();else toast('复制失败，请在预览区全选后手动复制');
+}
+$('bp').onclick=function(){
+if(!pv.innerHTML){toast('内容为空，请先输入 Markdown');return}
+var html=pv.innerHTML,txt=pv.innerText;
+if(navigator.clipboard&&window.ClipboardItem){
+try{
+navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([txt],{type:'text/plain'})})]).then(copied,fallback);
+}catch(e){fallback()}
+}else fallback();
+};
+$('bs').onclick=function(){ta.value=sample();update();save()};
+$('bc').onclick=function(){ta.value='';update();save();ta.focus()};
+ta.addEventListener('input',function(){update();save()});
+$('fs').addEventListener('input',function(){st.f=parseInt(this.value,10);go()});
+$('lh').addEventListener('input',function(){st.l=Math.round(parseFloat(this.value)*100)/100;go()});
+$('col').addEventListener('input',function(){st.c=this.value.toLowerCase();go()});
+ui();update();
+})();
+</script>
+</body>
+</html>
